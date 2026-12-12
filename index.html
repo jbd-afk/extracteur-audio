@@ -49,12 +49,12 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v6 — 12/12/2026 10:23 (heure de Paris)</div>
-<footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
+<div class="version">Version : v7 — 12/12/2026 10:45 (heure de Paris)</div>
+<footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. Conseil : en navigation privée Firefox, désactive la protection anti-pistage pour ce site si rien ne se passe. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v6 — 12/12/2026 10:23";
+var VERSION = "v7 — 12/12/2026 10:45";
 
 var INVIDIOUS = [
   "https://yt.chocolatemoo53.com",
@@ -64,9 +64,9 @@ var INVIDIOUS = [
 ];
 
 var COBALT = [
-  "https://cobalt-api.kwiatekmiki.com",
   "https://co.otomir23.me",
   "https://cobaltapi.cjs.nz",
+  "https://cobalt-api.kwiatekmiki.com",
   "https://cobalt-api.meowing.de"
 ];
 
@@ -114,29 +114,16 @@ function ytId(u) {
   return m3 ? m3[1] : null;
 }
 
-function showDownload(blobUrl, fileName) {
-  dl.href = blobUrl;
+function showDownload(href, fileName) {
+  dl.href = href;
   dl.removeAttribute("target");
   dl.textContent = "Télécharger l'audio";
   if (fileName) { dl.setAttribute("download", fileName); }
   else { dl.removeAttribute("download"); }
-  player.src = blobUrl;
+  player.src = href;
   result.style.display = "block";
   setStat("C'est prêt ! Écoute ou télécharge l'audio.", "ok");
   log("OK : audio prêt" + (fileName ? " (" + fileName + ")" : "") + ".", "g");
-  btn.disabled = false;
-}
-
-function showPlayback(streamUrl, title) {
-  dl.href = streamUrl;
-  dl.setAttribute("target", "_blank");
-  dl.setAttribute("rel", "noopener");
-  dl.removeAttribute("download");
-  dl.textContent = "Ouvrir le flux audio dans un onglet";
-  player.src = streamUrl;
-  result.style.display = "block";
-  setStat("Lecture possible ici. Le téléchargement direct est bloqué par le service : pour garder le fichier, clique le bouton puis fais Ctrl+S (Enregistrer sous) dans l'onglet ouvert. Ajoute l'extension .m4a si besoin.", "ok");
-  log("OK : lecture de « " + title + " » disponible (téléchargement direct bloqué).", "g");
   btn.disabled = false;
 }
 
@@ -161,6 +148,7 @@ async function downloadStream(url, progressLabel) {
     }
   }
   log(progressLabel + " : téléchargement terminé (" + fmt(got) + ").");
+  if (got < 10000) { throw new Error("fichier trop petit (" + got + " octets)"); }
   return new Blob(chunks);
 }
 
@@ -205,7 +193,6 @@ async function tryInvidious(id) {
       try {
         bar.style.display = "block";
         var blob = await downloadStream(candidates[c2], "Invidious " + shortName(base));
-        if (blob.size < 10000) { throw new Error("fichier trop petit (" + blob.size + " octets)"); }
         return { kind: "download", blobUrl: URL.createObjectURL(blob), fileName: name + "." + ext };
       } catch (e) {
         log("Invidious " + shortName(base) + " (candidat " + (c2 + 1) + ") → échec : " + e.message, "e");
@@ -233,7 +220,9 @@ async function tryCobalt(url) {
       log("Cobalt " + shortName(base) + " → HTTP " + r.status + " : " + t.slice(0, 300));
       var j = {};
       try { j = JSON.parse(t); } catch (e) {}
-      if (j.url) { return { kind: "download", blobUrl: j.url, fileName: null }; }
+      if (j.url) {
+        return { kind: "cobalt", url: j.url, fileName: j.filename || "audio.mp3" };
+      }
     } catch (e) {
       log("Cobalt " + shortName(base) + " → injoignable / bloqué navigateur (CORS) : " + e.message, "e");
     }
@@ -291,14 +280,25 @@ btn.addEventListener("click", async function () {
   fill.style.width = "0";
   setStat("Recherche de l'audio…");
 
-  var res = null;
   if (id) {
-    res = await tryInvidious(id);
-    if (res && res.kind === "download") { showDownload(res.blobUrl, res.fileName); return; }
-    if (res && res.kind === "playback") { showPlayback(res.url, res.title); return; }
+    var inv = await tryInvidious(id);
+    if (inv && inv.kind === "download") { showDownload(inv.blobUrl, inv.fileName); return; }
+    if (inv && inv.kind === "playback") { showDownload(inv.url, inv.title); return; }
   }
-  var j = await tryCobalt(url);
-  if (j) { showDownload(j.blobUrl, j.fileName); return; }
+  var cob = await tryCobalt(url);
+  if (cob) {
+    setStat("Fichier trouvé sur Cobalt. Téléchargement en cours…");
+    bar.style.display = "block";
+    try {
+      var blob = await downloadStream(cob.url, "Cobalt");
+      showDownload(URL.createObjectURL(blob), cob.fileName);
+      return;
+    } catch (e) {
+      log("Cobalt : téléchargement par l'app impossible (" + e.message + "), repli sur lien direct.", "e");
+      showDownload(cob.url, cob.fileName);
+      return;
+    }
+  }
   if (id) {
     var p = await tryPiped(id);
     if (p) { showDownload(p.blobUrl, p.fileName); return; }
