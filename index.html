@@ -49,12 +49,19 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v4 — 12/12/2026 10:18 (heure de Paris)</div>
+<div class="version">Version : v5 — 12/12/2026 10:26 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v4 — 12/12/2026 10:18";
+var VERSION = "v5 — 12/12/2026 10:26";
+
+var INVIDIOUS = [
+  "https://inv.nadeko.net",
+  "https://invidious.nerdvpn.de",
+  "https://yt.chocolatemoo53.com",
+  "https://invidious.tiekoetter.com"
+];
 
 var COBALT = [
   "https://cobalt-api.kwiatekmiki.com",
@@ -99,8 +106,12 @@ function fmt(n) { return (n / 1048576).toFixed(1) + " Mo"; }
 function shortName(u) { return u.replace(/^https?:\/\//, ""); }
 
 function ytId(u) {
-  var m = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
-  return m ? m[1] : null;
+  var m = u.match(/(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?v=|shorts\/|live\/|embed\/|v\/)|youtu\.be\//);
+  if (!m) { return null; }
+  var m2 = u.match(/[?&]v=([A-Za-z0-9_-]{6,})/);
+  if (m2) { return m2[1]; }
+  var m3 = u.match(/(?:watch\?v=|shorts\/|live\/|embed\/|v\/|^https?:\/\/youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return m3 ? m3[1] : null;
 }
 
 function show(audioUrl, fileName) {
@@ -112,6 +123,72 @@ function show(audioUrl, fileName) {
   setStat("C'est prêt ! Écoute ou télécharge l'audio.", "ok");
   log("OK : audio prêt.", "g");
   btn.disabled = false;
+}
+
+async function downloadStream(url, progressLabel) {
+  var rr = await fetch(url);
+  if (!rr.ok) { throw new Error("HTTP " + rr.status); }
+  log(progressLabel + " : téléchargement du flux, HTTP " + rr.status + ".");
+  var total = Number(rr.headers.get("Content-Length") || 0);
+  var reader = rr.body.getReader();
+  var chunks = [];
+  var got = 0;
+  while (true) {
+    var c = await reader.read();
+    if (c.done) { break; }
+    chunks.push(c.value);
+    got += c.value.length;
+    if (total) {
+      fill.style.width = Math.round(got / total * 100) + "%";
+      setStat("Téléchargement : " + fmt(got) + " / " + fmt(total));
+    } else {
+      setStat("Téléchargement : " + fmt(got) + "…");
+    }
+  }
+  log(progressLabel + " : téléchargement terminé (" + fmt(got) + ").");
+  return new Blob(chunks);
+}
+
+async function tryInvidious(id) {
+  for (var i = 0; i < INVIDIOUS.length; i++) {
+    var base = INVIDIOUS[i];
+    setStat("Invidious : essai " + (i + 1) + "/" + INVIDIOUS.length + " (" + shortName(base) + ")…");
+    var itag = null;
+    var title = null;
+    try {
+      var r = await fetch(base + "/api/v1/videos/" + id, { headers: { "Accept": "application/json" } });
+      var t = await r.text();
+      log("Invidious " + shortName(base) + " → HTTP " + r.status + " : " + t.slice(0, 200));
+      if (r.ok) {
+        var j = JSON.parse(t);
+        title = j.title;
+        var best = null;
+        var fmts = j.adaptiveFormats || [];
+        for (var k = 0; k < fmts.length; k++) {
+          var f = fmts[k];
+          if (f.type && f.type.indexOf("audio") === 0 && f.itag) {
+            if (!best || Number(f.bitrate) > Number(best.bitrate)) { best = f; }
+          }
+        }
+        if (best) { itag = best.itag; log("Invidious : flux audio retenu, itag " + itag + "."); }
+      }
+    } catch (e) {
+      log("Invidious " + shortName(base) + " (API) → injoignable / bloqué : " + e.message, "e");
+    }
+    if (!itag) { itag = 140; log("Invidious : itag par défaut 140 (audio MP4 128 kbps)."); }
+    var name = (title || "audio_" + id).replace(/[\\/:*?"<>|]/g, "_");
+    var audioUrl = base + "/latest_version?id=" + id + "&itag=" + itag + "&local=true";
+    try {
+      bar.style.display = "block";
+      var blob = await downloadStream(audioUrl, "Invidious " + shortName(base));
+      if (blob.size < 10000) { throw new Error("fichier trop petit (" + blob.size + " octets), probablement une erreur"); }
+      var burl = URL.createObjectURL(blob);
+      return { url: burl, fileName: name + ".m4a" };
+    } catch (e) {
+      log("Invidious " + shortName(base) + " (audio) → échec : " + e.message, "e");
+    }
+  }
+  return null;
 }
 
 async function tryCobalt(url) {
@@ -160,27 +237,7 @@ async function tryPiped(id) {
       log("Piped : flux retenu (" + best.mimeType + ", qualité " + best.quality + " kbps).");
       setStat("Flux trouvé (« " + (j.title || "?") + " »). Téléchargement en cours…");
       bar.style.display = "block";
-      var rr = await fetch(best.url);
-      if (!rr.ok) { throw new Error("HTTP " + rr.status); }
-      log("Piped : téléchargement du flux, HTTP " + rr.status + ".");
-      var total = Number(rr.headers.get("Content-Length") || 0);
-      var reader = rr.body.getReader();
-      var chunks = [];
-      var got = 0;
-      while (true) {
-        var c = await reader.read();
-        if (c.done) { break; }
-        chunks.push(c.value);
-        got += c.value.length;
-        if (total) {
-          fill.style.width = Math.round(got / total * 100) + "%";
-          setStat("Téléchargement : " + fmt(got) + " / " + fmt(total));
-        } else {
-          setStat("Téléchargement : " + fmt(got) + "…");
-        }
-      }
-      log("Piped : téléchargement terminé (" + fmt(got) + ").");
-      var blob = new Blob(chunks);
+      var blob = await downloadStream(best.url, "Piped " + shortName(base));
       var burl = URL.createObjectURL(blob);
       var ext = best.mimeType.indexOf("webm") > -1 ? "weba" : "m4a";
       return { url: burl, fileName: name + "." + ext };
@@ -200,12 +257,17 @@ btn.addEventListener("click", async function () {
   log("Lien reçu : " + url);
   var id = ytId(url);
   if (id) { log("Reconnu comme YouTube, id vidéo : " + id); }
-  else { log("Non reconnu comme lien YouTube (repli Piped impossible).", "e"); }
+  else { log("Non reconnu comme lien YouTube (moteurs Invidious/Piped impossibles).", "e"); }
   btn.disabled = true;
   result.style.display = "none";
   bar.style.display = "none";
   fill.style.width = "0";
   setStat("Recherche de l'audio…");
+
+  if (id) {
+    var inv = await tryInvidious(id);
+    if (inv) { show(inv.url, inv.fileName); return; }
+  }
   var j = await tryCobalt(url);
   if (j) { show(j.url, null); return; }
   if (id) {
