@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Extracteur Audio</title>
+<style>
+:root{--bg:#0f1220;--card:#1a1f35;--accent:#7c5cff;--accent2:#4dd6a8;--text:#eef0ff;--muted:#9aa0c3}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:linear-gradient(160deg,#0f1220,#151a2e 60%,#0f1220);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.card{background:var(--card);border-radius:20px;padding:32px;max-width:560px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+h1{font-size:1.5rem;margin-bottom:6px}
+h1 span{color:var(--accent2)}
+.sub{color:var(--muted);font-size:.95rem;margin-bottom:22px}
+label{display:block;font-size:.85rem;color:var(--muted);margin-bottom:8px}
+input[type=url]{width:100%;padding:14px 16px;border-radius:12px;border:1px solid #2c3354;background:#12162a;color:var(--text);font-size:1rem}
+input[type=url]:focus{outline:2px solid var(--accent);border-color:transparent}
+.row{display:flex;gap:10px;margin-top:16px}
+button{flex:1;padding:14px;border:none;border-radius:12px;font-size:1rem;font-weight:600;cursor:pointer;transition:filter .15s}
+#go{background:var(--accent);color:#fff}
+#go:hover{filter:brightness(1.15)}
+#go:disabled{opacity:.5;cursor:wait}
+#status{margin-top:18px;font-size:.92rem;color:var(--muted);min-height:1.3em;white-space:pre-wrap}
+#result{margin-top:18px;display:none}
+a.dl{display:inline-flex;align-items:center;gap:8px;background:var(--accent2);color:#06281c;text-decoration:none;padding:13px 22px;border-radius:12px;font-weight:700}
+audio{width:100%;margin-top:16px}
+.err{color:#ff8d8d}
+.ok{color:var(--accent2)}
+footer{margin-top:26px;font-size:.78rem;color:var(--muted);line-height:1.5}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>Extracteur <span>Audio</span></h1>
+<p class="sub">Colle le lien d'une vidéo (YouTube, TikTok, X, SoundCloud…) et récupère sa bande son en MP3, prête à écouter en voiture.</p>
+<label for="url">Lien de la vidéo</label>
+<input type="url" id="url" placeholder="https://www.youtube.com/watch?v=..." autofocus>
+<div class="row"><button id="go">Extraire l'audio</button></div>
+<div id="status"></div>
+<div id="result">
+<a class="dl" id="dlLink" download>Télécharger le MP3</a>
+<audio id="player" controls preload="none"></audio>
+</div>
+<footer>Usage personnel. Respecte les droits d'auteur : n'extrais que des contenus dont tu as le droit de garder une copie. Service basé sur des instances publiques de l'API Cobalt ; si une instance est indisponible, l'application en essaie une autre automatiquement.</footer>
+</div>
+<script>
+var INSTANCES = [
+  "https://cobalt-api.kwiatekmiki.com",
+  "https://co.otomir23.me",
+  "https://cobaltapi.cjs.nz",
+  "https://cobalt-api.meowing.de"
+];
+var btn=document.getElementById("go"),urlIn=document.getElementById("url"),status=document.getElementById("status"),result=document.getElementById("result"),dl=document.getElementById("dlLink"),player=document.getElementById("player");
+function setStat(msg,cls){status.textContent=msg;status.className=cls||""}
+btn.addEventListener("click",async function(){
+  var url=urlIn.value.trim();
+  if(!url){setStat("Colle d'abord un lien de vidéo.","err");return}
+  btn.disabled=true;result.style.display="none";setStat("Extraction en cours, patience…");
+  for(var i=0;i<INSTANCES.length;i++){
+    var base=INSTANCES[i];
+    try{
+      setStat("Essai de l'instance "+(i+1)+"/"+INSTANCES.length+"…");
+      var r=await fetch(base+"/",{method:"POST",headers:{"Accept":"application/json","Content-Type":"application/json"},body:JSON.stringify({url:url,audioFormat:"mp3",downloadMode:"audio",filenameStyle:"basic"})});
+      var j=await r.json();
+      if(j.status==="error"||j.error){setStat("Erreur : "+(j.error&&j.error.code||"lien non pris en charge"),"err");break}
+      if(j.url){
+        dl.href=j.url;
+        player.src=j.url;
+        result.style.display="block";
+        setStat("C'est prêt ! Écoute ou télécharge le MP3.","ok");
+        btn.disabled=false;return
+      }
+    }catch(e){}
+  }
+  setStat("Toutes les instances ont échoué. Réessaie plus tard ou change de lien.","err");
+  btn.disabled=false;
+});
+</script>
+</body>
+</html>
