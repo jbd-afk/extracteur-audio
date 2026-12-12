@@ -49,12 +49,12 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v13 — 12/12/2026 12:05 (heure de Paris)</div>
+<div class="version">Version : v14 — 12/12/2026 12:20 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. Conseil : en navigation privée Firefox, désactive la protection anti-pistage pour ce site si rien ne se passe. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v13 — 12/12/2026 12:05";
+var VERSION = "v14 — 12/12/2026 12:20";
 
 var INVIDIOUS = [
   "https://yt.chocolatemoo53.com",
@@ -335,7 +335,8 @@ btn.addEventListener("click", async function () {
     if (inv2 && inv2.kind === "playback") { invPlayback = inv2; }
   }
   if (invPlayback) {
-    var fname = invPlayback.title + (invPlayback.ext || ".weba");
+    var dotExt = invPlayback.ext ? ((invPlayback.ext.charAt(0) === ".") ? invPlayback.ext : ("." + invPlayback.ext)) : ".weba";
+    var fname = invPlayback.title + dotExt;
     log("Repli : tentative de téléchargement direct du flux (" + fname + ")…");
     bar.style.display = "block";
     try {
