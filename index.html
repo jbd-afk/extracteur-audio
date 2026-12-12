@@ -18,6 +18,7 @@ input[type=url]:focus{outline:2px solid var(--accent);border-color:transparent}
 .row{display:flex;gap:10px;margin-top:16px}
 button{flex:1;padding:14px;border:none;border-radius:12px;font-size:1rem;font-weight:600;cursor:pointer}
 #go{background:var(--accent);color:#fff}
+#go:active{transform:scale(.98)}
 #go:disabled{opacity:.5;cursor:wait}
 #status{margin-top:18px;font-size:.92rem;color:var(--muted);min-height:1.3em;white-space:pre-wrap;word-break:break-word}
 #result{margin-top:18px;display:none}
@@ -27,7 +28,8 @@ audio{width:100%;margin-top:16px}
 .bar>div{height:100%;width:0;background:var(--accent2);transition:width .2s}
 .err{color:#ff8d8d}
 .ok{color:var(--accent2)}
-footer{margin-top:26px;font-size:.78rem;color:var(--muted);line-height:1.5}
+.version{margin-top:22px;font-size:.8rem;color:var(--muted);border-top:1px solid #2c3354;padding-top:12px}
+footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 </style>
 </head>
 <body>
@@ -43,110 +45,156 @@ footer{margin-top:26px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <a class="dl" id="dlLink">Télécharger l'audio</a>
 <audio id="player" controls preload="none"></audio>
 </div>
+<div class="version">Version : v3 — 12/12/2026 10:14 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. L'app essaie plusieurs services publics (Cobalt puis Piped) et affiche les erreurs en clair si tout échoue.</footer>
 </div>
 <script>
+"use strict";
+var VERSION = "v3 — 12/12/2026 10:14";
+
 var COBALT = [
   "https://cobalt-api.kwiatekmiki.com",
   "https://co.otomir23.me",
   "https://cobaltapi.cjs.nz",
   "https://cobalt-api.meowing.de"
 ];
+
 var PIPED = [
   "https://pipedapi.kavin.rocks",
   "https://pipedapi.adminforge.de",
   "https://api.piped.private.coffee",
   "https://pipedapi.drgns.space"
 ];
-var btn=document.getElementById("go"),urlIn=document.getElementById("url"),status=document.getElementById("status"),result=document.getElementById("result"),dl=document.getElementById("dlLink"),player=document.getElementById("player"),bar=document.getElementById("bar"),fill=document.getElementById("barfill");
-function setStat(msg,cls){status.textContent=msg;status.className=cls||""}
-function fmt(n){return (n/1048576).toFixed(1)+" Mo"}
-function ytId(u){
-  var m=u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
-  return m?m[1]:null;
+
+var btn = document.getElementById("go");
+var urlIn = document.getElementById("url");
+var statusEl = document.getElementById("status");
+var result = document.getElementById("result");
+var dl = document.getElementById("dlLink");
+var player = document.getElementById("player");
+var bar = document.getElementById("bar");
+var fill = document.getElementById("barfill");
+
+function setStat(msg, cls) {
+  statusEl.textContent = msg;
+  statusEl.className = cls || "";
 }
-function show(audioUrl,name){
-  dl.href=audioUrl;
-  if(name){dl.setAttribute("download",name)}else{dl.removeAttribute("download")}
-  player.src=audioUrl;
-  result.style.display="block";
-  setStat("C'est prêt ! Écoute ou télécharge l'audio.","ok");
-  btn.disabled=false;
+
+function fmt(n) { return (n / 1048576).toFixed(1) + " Mo"; }
+
+function shortName(u) { return u.replace(/^https?:\/\//, ""); }
+
+function ytId(u) {
+  var m = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return m ? m[1] : null;
 }
-function fail(msg){setStat(msg,"err");btn.disabled=false;bar.style.display="none"}
-async function tryCobalt(url){
-  var errs=[];
-  for(var i=0;i<COBALT.length;i++){
-    var base=COBALT[i];
-    setStat("Cobalt : essai "+(i+1)+"/"+COBALT.length+" ("+base.replace("https://","")+")…");
-    try{
-      var r=await fetch(base+"/",{method:"POST",headers:{"Accept":"application/json","Content-Type":"application/json"},body:JSON.stringify({url:url,audioFormat:"mp3",downloadMode:"audio",filenameStyle:"basic"})});
-      var t=await r.text();
-      var j={};try{j=JSON.parse(t)}catch(e){}
-      if(j.url){return j}
-      var code=(j.error&&j.error.code)||j.text||("HTTP "+r.status);
-      errs.push(base.replace("https://","")+": "+code);
-    }catch(e){
-      errs.push(base.replace("https://","")+": injoignable/CORS");
-    }
-  }
-  setStat("Cobalt a échoué :
-"+errs.join("\n"));
-  return null;
+
+function show(audioUrl, fileName) {
+  dl.href = audioUrl;
+  if (fileName) { dl.setAttribute("download", fileName); }
+  else { dl.removeAttribute("download"); }
+  player.src = audioUrl;
+  result.style.display = "block";
+  setStat("C'est prêt ! Écoute ou télécharge l'audio.", "ok");
+  btn.disabled = false;
 }
-async function tryPiped(id){
-  for(var i=0;i<PIPED.length;i++){
-    var base=PIPED[i];
-    setStat("Piped : essai "+(i+1)+"/"+PIPED.length+"…");
-    try{
-      var r=await fetch(base+"/streams/"+id,{headers:{"Accept":"application/json"}});
-      if(!r.ok){throw new Error("HTTP "+r.status)}
-      var j=await r.json();
-      var best=null;
-      (j.audioStreams||[]).forEach(function(s){
-        if(s.mimeType&&s.mimeType.indexOf("audio")===0&&s.url){
-          if(!best||Number(s.quality)>Number(best.quality)){best=s}
-        }
+
+function fail(msg) {
+  setStat(msg, "err");
+  btn.disabled = false;
+  bar.style.display = "none";
+}
+
+async function tryCobalt(url) {
+  var errs = [];
+  for (var i = 0; i < COBALT.length; i++) {
+    var base = COBALT[i];
+    setStat("Cobalt : essai " + (i + 1) + "/" + COBALT.length + " (" + shortName(base) + ")…");
+    try {
+      var r = await fetch(base + "/", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url, audioFormat: "mp3", downloadMode: "audio", filenameStyle: "basic" })
       });
-      if(!best){throw new Error("aucun flux audio")}
-      var name=(j.title||"audio").replace(/[\\/:*?"<>|]/g,"_");
-      setStat("Flux trouvé : téléchargement en cours…");
-      bar.style.display="block";
-      var rr=await fetch(best.url);
-      if(!rr.ok){throw new Error("HTTP "+rr.status)}
-      var total=Number(rr.headers.get("Content-Length")||0);
-      var reader=rr.body.getReader(),chunks=[],got=0;
-      while(true){
-        var c=await reader.read();
-        if(c.done){break}
-        chunks.push(c.value);got+=c.value.length;
-        if(total){fill.style.width=Math.round(got/total*100)+"%";setStat("Téléchargement : "+fmt(got)+" / "+fmt(total))}
-        else{setStat("Téléchargement : "+fmt(got)+"…")}
+      var t = await r.text();
+      var j = {};
+      try { j = JSON.parse(t); } catch (e) {}
+      if (j.url) { return j; }
+      var code = (j.error && j.error.code) || j.text || ("HTTP " + r.status);
+      errs.push(shortName(base) + " : " + code);
+    } catch (e) {
+      errs.push(shortName(base) + " : injoignable/CORS");
+    }
+  }
+  setStat("Cobalt a échoué :\n" + errs.join("\n"));
+  return null;
+}
+
+async function tryPiped(id) {
+  for (var i = 0; i < PIPED.length; i++) {
+    var base = PIPED[i];
+    setStat("Piped : essai " + (i + 1) + "/" + PIPED.length + " (" + shortName(base) + ")…");
+    try {
+      var r = await fetch(base + "/streams/" + id, { headers: { "Accept": "application/json" } });
+      if (!r.ok) { throw new Error("HTTP " + r.status); }
+      var j = await r.json();
+      var best = null;
+      var streams = j.audioStreams || [];
+      for (var k = 0; k < streams.length; k++) {
+        var s = streams[k];
+        if (s.mimeType && s.mimeType.indexOf("audio") === 0 && s.url) {
+          if (!best || Number(s.quality) > Number(best.quality)) { best = s; }
+        }
       }
-      var blob=new Blob(chunks);
-      var burl=URL.createObjectURL(blob);
-      dl.setAttribute("download",name+"."+(best.mimeType.indexOf("webm")>-1?"weba":"m4a"));
-      return {url:burl,playerOnly:true};
-    }catch(e){
-      setStat("Piped "+base.replace("https://","")+" : "+e.message,"err");
+      if (!best) { throw new Error("aucun flux audio trouvé"); }
+      var name = (j.title || "audio").replace(/[\\/:*?"<>|]/g, "_");
+      setStat("Flux trouvé (« " + (j.title || "?") + " »). Téléchargement en cours…");
+      bar.style.display = "block";
+      var rr = await fetch(best.url);
+      if (!rr.ok) { throw new Error("HTTP " + rr.status); }
+      var total = Number(rr.headers.get("Content-Length") || 0);
+      var reader = rr.body.getReader();
+      var chunks = [];
+      var got = 0;
+      while (true) {
+        var c = await reader.read();
+        if (c.done) { break; }
+        chunks.push(c.value);
+        got += c.value.length;
+        if (total) {
+          fill.style.width = Math.round(got / total * 100) + "%";
+          setStat("Téléchargement : " + fmt(got) + " / " + fmt(total));
+        } else {
+          setStat("Téléchargement : " + fmt(got) + "…");
+        }
+      }
+      var blob = new Blob(chunks);
+      var burl = URL.createObjectURL(blob);
+      var ext = best.mimeType.indexOf("webm") > -1 ? "weba" : "m4a";
+      return { url: burl, fileName: name + "." + ext };
+    } catch (e) {
+      setStat("Piped " + shortName(base) + " : " + e.message, "err");
     }
   }
   return null;
 }
-btn.addEventListener("click",async function(){
-  var url=urlIn.value.trim();
-  if(!url){setStat("Colle d'abord un lien de vidéo.","err");return}
-  btn.disabled=true;result.style.display="none";bar.style.display="none";fill.style.width="0";
-  setStat("Recherche de l'audio…");
-  var j=await tryCobalt(url);
-  if(j){show(j.url,null);return}
-  var id=ytId(url);
-  if(id){
-    setStat("Repli sur Piped pour YouTube…");
-    var p=await tryPiped(id);
-    if(p){show(p.url,null);return}
-    fail("Aucun service n'a réussi. Les services publics sont peut-être saturés : réessaie plus tard, ou vérifie le message d'erreur ci-dessus.");
-  }else{
+
+btn.addEventListener("click", async function () {
+  var url = urlIn.value.trim();
+  if (!url) { setStat("Colle d'abord un lien de vidéo.", "err"); return; }
+  btn.disabled = true;
+  result.style.display = "none";
+  bar.style.display = "none";
+  fill.style.width = "0";
+  setStat("Recherche de l'audio… (" + VERSION + ")");
+  var j = await tryCobalt(url);
+  if (j) { show(j.url, null); return; }
+  var id = ytId(url);
+  if (id) {
+    var p = await tryPiped(id);
+    if (p) { show(p.url, p.fileName); return; }
+    fail("Aucun service n'a réussi. Les erreurs détaillées sont affichées ci-dessus : copie-les moi pour que je corrige.");
+  } else {
     fail("Aucun service n'a réussi pour ce lien. Les erreurs détaillées sont affichées ci-dessus.");
   }
 });
