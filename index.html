@@ -49,12 +49,12 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v12 — 12/12/2026 11:50 (heure de Paris)</div>
+<div class="version">Version : v13 — 12/12/2026 12:05 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. Conseil : en navigation privée Firefox, désactive la protection anti-pistage pour ce site si rien ne se passe. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v12 — 12/12/2026 11:50";
+var VERSION = "v13 — 12/12/2026 12:05";
 
 var INVIDIOUS = [
   "https://yt.chocolatemoo53.com",
@@ -206,7 +206,7 @@ async function tryInvidious(id) {
       }
     }
     if (!playback && title && best.url) {
-      playback = { kind: "playback", url: best.url, title: title };
+      playback = { kind: "playback", url: best.url, title: title, ext: ext };
       log("Invidious " + shortName(base) + " : lecture directe possible en secours.", "g");
     }
   }
@@ -335,8 +335,18 @@ btn.addEventListener("click", async function () {
     if (inv2 && inv2.kind === "playback") { invPlayback = inv2; }
   }
   if (invPlayback) {
-    showDownload(invPlayback.url, invPlayback.title + ".weba");
-    setStat("Téléchargement direct indisponible : écoute ici, ou clique le bouton et enregistre la page ouverte (Ctrl+S) en ajoutant l'extension .weba.", "ok");
+    var fname = invPlayback.title + (invPlayback.ext || ".weba");
+    log("Repli : tentative de téléchargement direct du flux (" + fname + ")…");
+    bar.style.display = "block";
+    try {
+      var blob2 = await downloadStream(invPlayback.url, "Repli");
+      showDownload(URL.createObjectURL(blob2), fname);
+      return;
+    } catch (e) {
+      log("Repli : téléchargement par l'app impossible (" + e.message + "), lecture directe proposée.", "e");
+    }
+    showDownload(invPlayback.url, fname);
+    setStat("Lecture disponible ici ; le téléchargement direct est bloqué par ce service pour le moment. Réessaie plus tard si besoin.", "ok");
     return;
   }
   setStat("Aucun service n'a réussi. Copie le journal ci-dessous pour le faire corriger.", "err");
