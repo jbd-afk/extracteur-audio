@@ -49,17 +49,17 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v5 — 12/12/2026 10:26 (heure de Paris)</div>
+<div class="version">Version : v6 — 12/12/2026 10:23 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v5 — 12/12/2026 10:26";
+var VERSION = "v6 — 12/12/2026 10:23";
 
 var INVIDIOUS = [
+  "https://yt.chocolatemoo53.com",
   "https://inv.nadeko.net",
   "https://invidious.nerdvpn.de",
-  "https://yt.chocolatemoo53.com",
   "https://invidious.tiekoetter.com"
 ];
 
@@ -114,14 +114,29 @@ function ytId(u) {
   return m3 ? m3[1] : null;
 }
 
-function show(audioUrl, fileName) {
-  dl.href = audioUrl;
+function showDownload(blobUrl, fileName) {
+  dl.href = blobUrl;
+  dl.removeAttribute("target");
+  dl.textContent = "Télécharger l'audio";
   if (fileName) { dl.setAttribute("download", fileName); }
   else { dl.removeAttribute("download"); }
-  player.src = audioUrl;
+  player.src = blobUrl;
   result.style.display = "block";
   setStat("C'est prêt ! Écoute ou télécharge l'audio.", "ok");
-  log("OK : audio prêt.", "g");
+  log("OK : audio prêt" + (fileName ? " (" + fileName + ")" : "") + ".", "g");
+  btn.disabled = false;
+}
+
+function showPlayback(streamUrl, title) {
+  dl.href = streamUrl;
+  dl.setAttribute("target", "_blank");
+  dl.setAttribute("rel", "noopener");
+  dl.removeAttribute("download");
+  dl.textContent = "Ouvrir le flux audio dans un onglet";
+  player.src = streamUrl;
+  result.style.display = "block";
+  setStat("Lecture possible ici. Le téléchargement direct est bloqué par le service : pour garder le fichier, clique le bouton puis fais Ctrl+S (Enregistrer sous) dans l'onglet ouvert. Ajoute l'extension .m4a si besoin.", "ok");
+  log("OK : lecture de « " + title + " » disponible (téléchargement direct bloqué).", "g");
   btn.disabled = false;
 }
 
@@ -150,45 +165,58 @@ async function downloadStream(url, progressLabel) {
 }
 
 async function tryInvidious(id) {
+  var playback = null;
   for (var i = 0; i < INVIDIOUS.length; i++) {
     var base = INVIDIOUS[i];
     setStat("Invidious : essai " + (i + 1) + "/" + INVIDIOUS.length + " (" + shortName(base) + ")…");
-    var itag = null;
+    var best = null;
     var title = null;
     try {
       var r = await fetch(base + "/api/v1/videos/" + id, { headers: { "Accept": "application/json" } });
       var t = await r.text();
-      log("Invidious " + shortName(base) + " → HTTP " + r.status + " : " + t.slice(0, 200));
+      log("Invidious " + shortName(base) + " → HTTP " + r.status + " : " + t.slice(0, 150));
       if (r.ok) {
         var j = JSON.parse(t);
         title = j.title;
-        var best = null;
         var fmts = j.adaptiveFormats || [];
         for (var k = 0; k < fmts.length; k++) {
           var f = fmts[k];
-          if (f.type && f.type.indexOf("audio") === 0 && f.itag) {
+          if (f.type && f.type.indexOf("audio") === 0 && (f.itag || f.url)) {
             if (!best || Number(f.bitrate) > Number(best.bitrate)) { best = f; }
           }
         }
-        if (best) { itag = best.itag; log("Invidious : flux audio retenu, itag " + itag + "."); }
+        if (best) {
+          log("Invidious : flux audio retenu : " + JSON.stringify(best).slice(0, 400));
+        }
       }
     } catch (e) {
       log("Invidious " + shortName(base) + " (API) → injoignable / bloqué : " + e.message, "e");
     }
-    if (!itag) { itag = 140; log("Invidious : itag par défaut 140 (audio MP4 128 kbps)."); }
+    if (!best) { continue; }
+    var candidates = [];
+    if (best.itag) {
+      candidates.push(base + "/latest_version?id=" + id + "&itag=" + best.itag + "&local=true");
+      candidates.push(base + "/latest_version?id=" + id + "&itag=" + best.itag);
+    }
+    if (best.url) { candidates.push(best.url); }
+    var ext = (best.type && best.type.indexOf("webm") > -1) ? "weba" : "m4a";
     var name = (title || "audio_" + id).replace(/[\\/:*?"<>|]/g, "_");
-    var audioUrl = base + "/latest_version?id=" + id + "&itag=" + itag + "&local=true";
-    try {
-      bar.style.display = "block";
-      var blob = await downloadStream(audioUrl, "Invidious " + shortName(base));
-      if (blob.size < 10000) { throw new Error("fichier trop petit (" + blob.size + " octets), probablement une erreur"); }
-      var burl = URL.createObjectURL(blob);
-      return { url: burl, fileName: name + ".m4a" };
-    } catch (e) {
-      log("Invidious " + shortName(base) + " (audio) → échec : " + e.message, "e");
+    for (var c2 = 0; c2 < candidates.length; c2++) {
+      try {
+        bar.style.display = "block";
+        var blob = await downloadStream(candidates[c2], "Invidious " + shortName(base));
+        if (blob.size < 10000) { throw new Error("fichier trop petit (" + blob.size + " octets)"); }
+        return { kind: "download", blobUrl: URL.createObjectURL(blob), fileName: name + "." + ext };
+      } catch (e) {
+        log("Invidious " + shortName(base) + " (candidat " + (c2 + 1) + ") → échec : " + e.message, "e");
+      }
+    }
+    if (!playback && title) {
+      playback = { kind: "playback", url: candidates[0], title: title };
+      log("Invidious " + shortName(base) + " : lecture directe possible en secours.", "g");
     }
   }
-  return null;
+  return playback;
 }
 
 async function tryCobalt(url) {
@@ -205,7 +233,7 @@ async function tryCobalt(url) {
       log("Cobalt " + shortName(base) + " → HTTP " + r.status + " : " + t.slice(0, 300));
       var j = {};
       try { j = JSON.parse(t); } catch (e) {}
-      if (j.url) { return j; }
+      if (j.url) { return { kind: "download", blobUrl: j.url, fileName: null }; }
     } catch (e) {
       log("Cobalt " + shortName(base) + " → injoignable / bloqué navigateur (CORS) : " + e.message, "e");
     }
@@ -238,9 +266,8 @@ async function tryPiped(id) {
       setStat("Flux trouvé (« " + (j.title || "?") + " »). Téléchargement en cours…");
       bar.style.display = "block";
       var blob = await downloadStream(best.url, "Piped " + shortName(base));
-      var burl = URL.createObjectURL(blob);
       var ext = best.mimeType.indexOf("webm") > -1 ? "weba" : "m4a";
-      return { url: burl, fileName: name + "." + ext };
+      return { kind: "download", blobUrl: URL.createObjectURL(blob), fileName: name + "." + ext };
     } catch (e) {
       log("Piped " + shortName(base) + " → échec : " + e.message, "e");
     }
@@ -264,15 +291,17 @@ btn.addEventListener("click", async function () {
   fill.style.width = "0";
   setStat("Recherche de l'audio…");
 
+  var res = null;
   if (id) {
-    var inv = await tryInvidious(id);
-    if (inv) { show(inv.url, inv.fileName); return; }
+    res = await tryInvidious(id);
+    if (res && res.kind === "download") { showDownload(res.blobUrl, res.fileName); return; }
+    if (res && res.kind === "playback") { showPlayback(res.url, res.title); return; }
   }
   var j = await tryCobalt(url);
-  if (j) { show(j.url, null); return; }
+  if (j) { showDownload(j.blobUrl, j.fileName); return; }
   if (id) {
     var p = await tryPiped(id);
-    if (p) { show(p.url, p.fileName); return; }
+    if (p) { showDownload(p.blobUrl, p.fileName); return; }
   }
   setStat("Aucun service n'a réussi. Copie le journal ci-dessous pour le faire corriger.", "err");
   btn.disabled = false;
