@@ -49,12 +49,12 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v8 — 12/12/2026 11:05 (heure de Paris)</div>
+<div class="version">Version : v9 — 12/12/2026 11:15 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. Conseil : en navigation privée Firefox, désactive la protection anti-pistage pour ce site si rien ne se passe. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v8 — 12/12/2026 11:05";
+var VERSION = "v9 — 12/12/2026 11:15";
 
 var INVIDIOUS = [
   "https://yt.chocolatemoo53.com",
@@ -286,19 +286,28 @@ btn.addEventListener("click", async function () {
     if (inv && inv.kind === "download") { showDownload(inv.blobUrl, inv.fileName); return; }
     if (inv && inv.kind === "playback") { invPlayback = inv; }
   }
-  var cob = await tryCobalt(url);
-  if (cob) {
-    setStat("Fichier trouvé sur Cobalt. Téléchargement en cours…");
+  var target = id ? ("https://www.youtube.com/watch?v=" + id) : url;
+  if (id && target !== url) { log("Lien normalisé pour Cobalt : " + target); }
+  var lastCob = null;
+  for (var att = 1; att <= 3; att++) {
+    var cob = await tryCobalt(target);
+    if (!cob) { break; }
+    lastCob = cob;
+    setStat("Fichier trouvé sur Cobalt. Téléchargement en cours (essai " + att + "/3)…");
     bar.style.display = "block";
     try {
-      var blob = await downloadStream(cob.url, "Cobalt");
+      var blob = await downloadStream(cob.url, "Cobalt essai " + att);
       showDownload(URL.createObjectURL(blob), cob.fileName);
       return;
     } catch (e) {
-      log("Cobalt : téléchargement par l'app impossible (" + e.message + "), repli sur lien direct.", "e");
-      showDownload(cob.url, cob.fileName);
-      return;
+      log("Cobalt : téléchargement par l'app impossible (" + e.message + "). Nouvel essai avec un tunnel neuf.", "e");
+      fill.style.width = "0";
     }
+  }
+  if (lastCob) {
+    log("Cobalt : repli sur lien direct (tunnels vides).", "e");
+    showDownload(lastCob.url, lastCob.fileName);
+    return;
   }
   if (id) {
     var p = await tryPiped(id);
