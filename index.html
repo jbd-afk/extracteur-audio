@@ -49,12 +49,12 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v11 — 12/12/2026 11:40 (heure de Paris)</div>
+<div class="version">Version : v12 — 12/12/2026 11:50 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. Conseil : en navigation privée Firefox, désactive la protection anti-pistage pour ce site si rien ne se passe. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v11 — 12/12/2026 11:40";
+var VERSION = "v12 — 12/12/2026 11:50";
 
 var INVIDIOUS = [
   "https://yt.chocolatemoo53.com",
@@ -318,18 +318,21 @@ btn.addEventListener("click", async function () {
       showDownload(URL.createObjectURL(blob), cob.fileName);
       return;
     } catch (e) {
-      log("Cobalt : téléchargement par l'app impossible (" + e.message + "). Nouvel essai avec un tunnel neuf.", "e");
+      log("Cobalt : téléchargement par l'app impossible (" + e.message + "). Pause 3 s puis nouvel essai.", "e");
       fill.style.width = "0";
+      await sleep(3000);
     }
   }
-  if (lastCob) {
-    log("Cobalt : repli sur lien direct (tunnels vides).", "e");
-    showDownload(lastCob.url, lastCob.fileName);
-    return;
-  }
+  log("Cobalt : tous les tunnels sont vides, on passe aux autres moteurs.", "e");
   if (id) {
     var p = await tryPiped(id);
     if (p) { showDownload(p.blobUrl, p.fileName); return; }
+  }
+  if (id) {
+    log("Dernière chance : second passage Invidious (les pannes sont souvent brèves)…");
+    var inv2 = await tryInvidious(id);
+    if (inv2 && inv2.kind === "download") { showDownload(inv2.blobUrl, inv2.fileName); return; }
+    if (inv2 && inv2.kind === "playback") { invPlayback = inv2; }
   }
   if (invPlayback) {
     showDownload(invPlayback.url, invPlayback.title + ".weba");
