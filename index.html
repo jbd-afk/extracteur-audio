@@ -49,12 +49,12 @@ footer{margin-top:12px;font-size:.78rem;color:var(--muted);line-height:1.5}
 <audio id="player" controls preload="none"></audio>
 </div>
 <div id="log"></div>
-<div class="version">Version : v10 — 12/12/2026 11:30 (heure de Paris)</div>
+<div class="version">Version : v11 — 12/12/2026 11:40 (heure de Paris)</div>
 <footer>Usage personnel : respecte les droits d'auteur et n'extrais que des contenus dont tu as le droit de garder une copie. Conseil : en navigation privée Firefox, désactive la protection anti-pistage pour ce site si rien ne se passe. En cas de problème, copie tout le journal ci-dessus pour le faire corriger.</footer>
 </div>
 <script>
 "use strict";
-var VERSION = "v10 — 12/12/2026 11:30";
+var VERSION = "v11 — 12/12/2026 11:40";
 
 var INVIDIOUS = [
   "https://yt.chocolatemoo53.com",
@@ -86,6 +86,7 @@ var player = document.getElementById("player");
 var bar = document.getElementById("bar");
 var fill = document.getElementById("barfill");
 var logEl = document.getElementById("log");
+var gTitle = null;
 
 function setStat(msg, cls) {
   statusEl.textContent = msg;
@@ -168,6 +169,7 @@ async function tryInvidious(id) {
       if (r.ok) {
         var j = JSON.parse(t);
         title = j.title;
+        if (title) { gTitle = title; }
         var fmts = j.adaptiveFormats || [];
         for (var k = 0; k < fmts.length; k++) {
           var f = fmts[k];
@@ -226,7 +228,11 @@ async function tryCobalt(url) {
       var j = {};
       try { j = JSON.parse(t); } catch (e) {}
       if (j.url) {
-        return { kind: "cobalt", url: j.url, fileName: j.filename || "audio.mp3" };
+        var fname = j.filename;
+        if (!fname || fname === "audio.mp3" || fname === "audio.mp4") {
+          fname = gTitle ? (gTitle.replace(/[\\/:*?"<>|]/g, "_") + ".mp3") : (fname || "audio.mp3");
+        }
+        return { kind: "cobalt", url: j.url, fileName: fname };
       }
     } catch (e) {
       log("Cobalt " + shortName(base) + " → injoignable / bloqué navigateur (CORS) : " + e.message, "e");
